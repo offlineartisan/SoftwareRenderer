@@ -1,0 +1,109 @@
+-- SPDX-License-Identifier: MIT
+-- Regime A specifications for trenki2/SoftwareRenderer block rasterizer
+-- corner/edge classification (`src/renderer/Rasterizer.h:270-305`).
+
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌≤◌
+from RattleIntegers.Integer use eqb_ℤ, ltb_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub CLASS_REJECT : ℕ
+CLASS_REJECT = 0
+
+abbrev pub CLASS_PARTIAL : ℕ
+CLASS_PARTIAL = 1
+
+abbrev pub CLASS_FULL : ℕ
+CLASS_FULL = 2
+
+-- Exact integer model of `EdgeEquation::test(v) = (v > 0 || (v == 0 && tie))`.
+abbrev pub edge_test_z : ℤ → Bool → Bool
+edge_test_z v tie = ltb_ℤ (pos 0) v || (eqb_ℤ v (pos 0) && tie)
+
+-- Exact affine edge equation `e(x, y) = a*x + b*y + c` over ℤ.
+abbrev pub edge_eval_z : ℤ → ℤ → ℤ → ℤ → ℤ → ℤ
+edge_eval_z a b c x y = (a *ℤ x) +ℤ (b *ℤ y) +ℤ c
+
+-- Triangle interior membership for 3 affine edges at pixel `(x, y)`.
+abbrev pub tri_inside_z :
+    ℤ → ℤ → ℤ → Bool →
+    ℤ → ℤ → ℤ → Bool →
+    ℤ → ℤ → ℤ → Bool →
+    ℤ → ℤ → Bool
+tri_inside_z a0 b0 c0 t0 a1 b1 c1 t1 a2 b2 c2 t2 x y =
+    edge_test_z (edge_eval_z a0 b0 c0 x y) t0
+        && edge_test_z (edge_eval_z a1 b1 c1 x y) t1
+        && edge_test_z (edge_eval_z a2 b2 c2 x y) t2
+
+-- Fixed 12-boolean 3-edge 4-corner block classifier.
+-- Returns CLASS_REJECT (0) if all 4 corners fail at least one edge,
+-- CLASS_FULL (2) if all 4 corners pass all 3 edges, else CLASS_PARTIAL (1).
+abbrev pub classify_block_bools_spec :
+    Bool → Bool → Bool →
+    Bool → Bool → Bool →
+    Bool → Bool → Bool →
+    Bool → Bool → Bool → ℕ
+classify_block_bools_spec e00_0 e00_1 e00_2 e01_0 e01_1 e01_2 e10_0 e10_1 e10_2 e11_0 e11_1 e11_2 =
+    let out0 = not e00_0 && not e01_0 && not e10_0 && not e11_0 in
+    let out1 = not e00_1 && not e01_1 && not e10_1 && not e11_1 in
+    let out2 = not e00_2 && not e01_2 && not e10_2 && not e11_2 in
+    let all0 = e00_0 && e01_0 && e10_0 && e11_0 in
+    let all1 = e00_1 && e01_1 && e10_1 && e11_1 in
+    let all2 = e00_2 && e01_2 && e10_2 && e11_2 in
+    cond (out0 || out1 || out2) CLASS_REJECT
+        (cond (all0 && all1 && all2) CLASS_FULL CLASS_PARTIAL)
+
+-- Pack 4 corner booleans into a 4-bit unsigned mask (bit 0=e00, 1=e01, 2=e10, 3=e11).
+abbrev pub pack4_mask : Bool → Bool → Bool → Bool → ℕ
+pack4_mask b00 b01 b10 b11 =
+    cond b00 1 0 + cond b01 2 0 + cond b10 4 0 + cond b11 8 0
+
+-- Exact 3-mask classifier (lower 4 bits of each mask are the 4 corner edge tests).
+abbrev pub classify_block_mask_spec : ℕ → ℕ → ℕ → ℕ
+classify_block_mask_spec m0 m1 m2 =
+    let k0 = bit_and m0 15 in
+    let k1 = bit_and m1 15 in
+    let k2 = bit_and m2 15 in
+    let any_out = eqb k0 0 || eqb k1 0 || eqb k2 0 in
+    let full = eqb (bit_and (bit_and k0 k1) k2) 15 in
+    cond any_out CLASS_REJECT
+        (cond full CLASS_FULL CLASS_PARTIAL)
+
+-- Model of the buggy upstream C++ chained equality `a == b == c` => `(a == b) == c`.
+abbrev pub bool_eq : Bool → Bool → Bool
+bool_eq false false = true
+bool_eq true true = true
+bool_eq _ _ = false
+
+abbrev pub buggy_chained_eq_same : Bool → Bool → Bool → Bool
+buggy_chained_eq_same a b c = bool_eq (bool_eq a b) c
+
+abbrev pub buggy_classify_block_spec :
+    Bool → Bool → Bool →
+    Bool → Bool → Bool →
+    Bool → Bool → Bool →
+    Bool → Bool → Bool → ℕ
+buggy_classify_block_spec e00_0 e00_1 e00_2 e01_0 e01_1 e01_2 e10_0 e10_1 e10_2 e11_0 e11_1 e11_2 =
+    let a00 = e00_0 && e00_1 && e00_2 in
+    let a01 = e01_0 && e01_1 && e01_2 in
+    let a10 = e10_0 && e10_1 && e10_2 in
+    let a11 = e11_0 && e11_1 && e11_2 in
+    let all_in = a00 && a01 && a10 && a11 in
+    let none_in = not a00 && not a01 && not a10 && not a11 in
+    let s00 = buggy_chained_eq_same e00_0 e00_1 e00_2 in
+    let s01 = buggy_chained_eq_same e01_0 e01_1 e01_2 in
+    let s10 = buggy_chained_eq_same e10_0 e10_1 e10_2 in
+    let s11 = buggy_chained_eq_same e11_0 e11_1 e11_2 in
+    cond none_in
+        (cond (s00 && s01 && s10 && s11) CLASS_REJECT CLASS_PARTIAL)
+        (cond all_in CLASS_FULL CLASS_PARTIAL)
+
+-- List helper for batch specs.
+abbrev pub mask_at : List ℕ → ℕ → ℕ
+mask_at xs k = get_or xs k 0
+
+abbrev pub test_mask_val : ℕ → ℕ → ℕ → ℕ
+test_mask_val m0 m1 m2 = classify_block_mask_spec m0 m1 m2

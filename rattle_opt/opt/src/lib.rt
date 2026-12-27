@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) AVX2 `u32x8`
+//! branchless 8-block-at-a-time classifier matching `softwarerenderer_base` exactly.
+
+use core::simd::prelude::*;
+use core::simd::u32x8;
+use dsp_core::{load_u32x8, store_u32x8};
+use softwarerenderer_base::classify_block_mask_base;
+
+ghost { from native.List use get_or };
+
+#[inline(never)]
+pub fn classify_blocks_u32x8(m0: u32x8, m1: u32x8, m2: u32x8) -> u32x8
+    ensures len { length result ≡ 8 }
+    ensures lanes {
+        (l : ℕ) → l < 8 →
+            get_or result l 0 ≡ specs.classify_block_mask_spec (get_or m0 l 0) (get_or m1 l 0) (get_or m2 l 0)
+    }
+{
+    let mask_f = u32x8::splat(0xFu32);
+    let vzero = u32x8::splat(0u32);
+    let vone = u32x8::splat(1u32);
+    let vtwo = u32x8::splat(2u32);
+    let k0 = m0 & mask_f;
+    let k1 = m1 & mask_f;
+    let k2 = m2 & mask_f;
+    let all_in = (k0 & k1 & k2).simd_eq(mask_f);
+    let non_out = all_in.select(vtwo, vone);
+    let s2 = k2.simd_eq(vzero).select(vzero, non_out);
+    let s1 = k1.simd_eq(vzero).select(vzero, s2);
+    k0.simd_eq(vzero).select(vzero, s1)
+}
+
+/// Branchless AVX2 `u32x8` batch classifier with scalar tail, proved exact (`0` diff)
+/// against `softwarerenderer_base::classify_blocks_batch_base`.
+pub fn classify_blocks_batch_opt(m0: &[u32], m1: &[u32], m2: &[u32], out: &mut [u32])
+    requires {
+        (length m1.now ≡ length m0.now)
+        × (length m2.now ≡ length m0.now)
+        × (length out.old ≡ length m0.now)
+    }
+    ensures len { length out.new ≡ length m0.now }
+    ensures elems {
+        (k : ℕ) → k < length m0.now →
+            get_or out.new k 0 ≡ specs.classify_block_mask_spec (get_or m0.now k 0) (get_or m1.now k 0) (get_or m2.now k 0)
+    }
+{
+    let n = m0.len();
+    let mut i: usize = 0;
+    'cls_vec: while i + 8 <= n {
+        let v0 = load_u32x8(m0, i);
+        let v1 = load_u32x8(m1, i);
+        let v2 = load_u32x8(m2, i);
+        let res = classify_blocks_u32x8(v0, v1, v2);
+        store_u32x8(out, i, res);
+        i += 8;
+    }
+    'cls_tail: while i < n {
+        out[i] = classify_block_mask_base(m0[i], m1[i], m2[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_classify_blocks_opt_matches_base()
+    panics_only_if { ⊤ }
+{
+    let m0 = [1u32, 0u32, 15u32, 15u32, 0xFFFF_FFF0u32, 15u32, 3u32, 7u32, 1u32, 0xFu32];
+    let m1 = [12u32, 0u32, 0u32, 15u32, 15u32, 15u32, 5u32, 14u32, 12u32, 0xFu32];
+    let m2 = [2u32, 0u32, 15u32, 15u32, 15u32, 0u32, 10u32, 15u32, 2u32, 0xFu32];
+    let mut out = [99u32; 10];
+    classify_blocks_batch_opt(&m0, &m1, &m2, &mut out);
+    assert_eq!(out[0], 1u32); // witness dropped by upstream => PARTIAL
+    assert_eq!(out[1], 0u32); // all outside => REJECT
+    assert_eq!(out[2], 0u32); // outside e1 => REJECT
+    assert_eq!(out[3], 2u32); // all inside => FULL
+    assert_eq!(out[4], 0u32); // high bits ignored => REJECT
+    assert_eq!(out[5], 0u32); // outside e2 => REJECT
+    assert_eq!(out[6], 1u32); // partial
+    assert_eq!(out[7], 1u32); // partial
+    assert_eq!(out[8], 1u32); // tail: witness => PARTIAL
+    assert_eq!(out[9], 2u32); // tail: FULL
+}

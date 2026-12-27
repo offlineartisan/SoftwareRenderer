@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting the proved Regime A block-classifier kernels from
+//! `softwarerenderer_base` and `softwarerenderer_opt`.
+
+use softwarerenderer_base::{
+    classify_block_bools_base, classify_block_mask_base, classify_blocks_batch_base,
+};
+use softwarerenderer_opt::classify_blocks_batch_opt;
+
+ghost { from native.List use get_or };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn swr_rattle_classify_block_bools_base(
+    e00_0: bool, e00_1: bool, e00_2: bool,
+    e01_0: bool, e01_1: bool, e01_2: bool,
+    e10_0: bool, e10_1: bool, e10_2: bool,
+    e11_0: bool, e11_1: bool, e11_2: bool,
+) -> u32
+    ensures {
+        result ≡ specs.classify_block_bools_spec
+            e00_0 e00_1 e00_2
+            e01_0 e01_1 e01_2
+            e10_0 e10_1 e10_2
+            e11_0 e11_1 e11_2
+    }
+{
+    classify_block_bools_base(
+        e00_0, e00_1, e00_2,
+        e01_0, e01_1, e01_2,
+        e10_0, e10_1, e10_2,
+        e11_0, e11_1, e11_2,
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn swr_rattle_classify_block_mask_base(m0: u32, m1: u32, m2: u32) -> u32
+    ensures { result ≡ specs.classify_block_mask_spec m0 m1 m2 }
+{
+    classify_block_mask_base(m0, m1, m2)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn swr_rattle_classify_blocks_batch_base(
+    m0: &[u32],
+    m1: &[u32],
+    m2: &[u32],
+    out: &mut [u32],
+)
+    requires {
+        (length m1.now ≡ length m0.now)
+        × (length m2.now ≡ length m0.now)
+        × (length out.old ≡ length m0.now)
+    }
+    ensures len { length out.new ≡ length m0.now }
+    ensures elems {
+        (k : ℕ) → k < length m0.now →
+            get_or out.new k 0 ≡ specs.classify_block_mask_spec (get_or m0.now k 0) (get_or m1.now k 0) (get_or m2.now k 0)
+    }
+{
+    classify_blocks_batch_base(m0, m1, m2, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn swr_rattle_classify_blocks_batch_opt(
+    m0: &[u32],
+    m1: &[u32],
+    m2: &[u32],
+    out: &mut [u32],
+)
+    requires {
+        (length m1.now ≡ length m0.now)
+        × (length m2.now ≡ length m0.now)
+        × (length out.old ≡ length m0.now)
+    }
+    ensures len { length out.new ≡ length m0.now }
+    ensures elems {
+        (k : ℕ) → k < length m0.now →
+            get_or out.new k 0 ≡ specs.classify_block_mask_spec (get_or m0.now k 0) (get_or m1.now k 0) (get_or m2.now k 0)
+    }
+{
+    classify_blocks_batch_opt(m0, m1, m2, out);
+}

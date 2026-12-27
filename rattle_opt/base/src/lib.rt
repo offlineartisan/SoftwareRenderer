@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) Regime A scalar
+//! kernels modeling the 3-edge 4-corner block triangle classifier in
+//! `trenki2/SoftwareRenderer` (`src/renderer/Rasterizer.h:270-305`).
+
+ghost { from native.List use get_or };
+
+pub const CLASS_REJECT: u32 = 0;
+pub const CLASS_PARTIAL: u32 = 1;
+pub const CLASS_FULL: u32 = 2;
+
+/// Exact integer model of `EdgeEquation::test(v) = (v > 0 || (v == 0 && tie))`.
+#[inline(always)]
+pub fn edge_test_i64(v: i64, tie: bool) -> bool
+    ensures { result ≡ specs.edge_test_z v tie }
+{
+    v > 0 || (v == 0 && tie)
+}
+
+/// Fixed 12-boolean 3-edge 4-corner block classifier.
+/// Returns `CLASS_REJECT` (0) when all four corners fail at least one edge,
+/// `CLASS_FULL` (2) when all four corners pass all three edges, and
+/// `CLASS_PARTIAL` (1) otherwise.
+#[inline(always)]
+pub fn classify_block_bools_base(
+    e00_0: bool, e00_1: bool, e00_2: bool,
+    e01_0: bool, e01_1: bool, e01_2: bool,
+    e10_0: bool, e10_1: bool, e10_2: bool,
+    e11_0: bool, e11_1: bool, e11_2: bool,
+) -> u32
+    ensures {
+        result ≡ specs.classify_block_bools_spec
+            e00_0 e00_1 e00_2
+            e01_0 e01_1 e01_2
+            e10_0 e10_1 e10_2
+            e11_0 e11_1 e11_2
+    }
+{
+    let out0 = !e00_0 && !e01_0 && !e10_0 && !e11_0;
+    let out1 = !e00_1 && !e01_1 && !e10_1 && !e11_1;
+    let out2 = !e00_2 && !e01_2 && !e10_2 && !e11_2;
+    if out0 || out1 || out2 {
+        CLASS_REJECT
+    } else {
+        let all0 = e00_0 && e01_0 && e10_0 && e11_0;
+        let all1 = e00_1 && e01_1 && e10_1 && e11_1;
+        let all2 = e00_2 && e01_2 && e10_2 && e11_2;
+        if all0 && all1 && all2 {
+            CLASS_FULL
+        } else {
+            CLASS_PARTIAL
+        }
+    }
+}
+
+/// Bitmask equivalent over 4-bit per-edge corner masks (bit 0=e00, 1=e01, 2=e10, 3=e11).
+#[inline(always)]
+pub fn classify_block_mask_base(m0: u32, m1: u32, m2: u32) -> u32
+    ensures { result ≡ specs.classify_block_mask_spec m0 m1 m2 }
+{
+    let k0 = m0 & 0xFu32;
+    let k1 = m1 & 0xFu32;
+    let k2 = m2 & 0xFu32;
+    if k0 == 0u32 || k1 == 0u32 || k2 == 0u32 {
+        CLASS_REJECT
+    } else if (k0 & k1 & k2) == 0xFu32 {
+        CLASS_FULL
+    } else {
+        CLASS_PARTIAL
+    }
+}
+
+/// Scalar batch loop classifying `n` blocks from packed 4-bit per-edge corner masks.
+pub fn classify_blocks_batch_base(m0: &[u32], m1: &[u32], m2: &[u32], out: &mut [u32])
+    requires {
+        (length m1.now ≡ length m0.now)
+        × (length m2.now ≡ length m0.now)
+        × (length out.old ≡ length m0.now)
+    }
+    ensures len { length out.new ≡ length m0.now }
+    ensures elems {
+        (k : ℕ) → k < length m0.now →
+            get_or out.new k 0 ≡ specs.classify_block_mask_spec (get_or m0.now k 0) (get_or m1.now k 0) (get_or m2.now k 0)
+    }
+{
+    let n = m0.len();
+    let mut i: usize = 0;
+    'cls_base: while i < n {
+        out[i] = classify_block_mask_base(m0[i], m1[i], m2[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_classify_block_base()
+    panics_only_if { ⊤ }
+{
+    // Witness triangle (1,1), (3,3), (1,6) at block (0,0):
+    // corners are (T,F,F), (F,F,T), (F,T,F), (F,T,F) => PARTIAL (1), NOT REJECT (0).
+    let got_witness = classify_block_bools_base(
+        true, false, false,
+        false, false, true,
+        false, true, false,
+        false, true, false,
+    );
+    assert_eq!(got_witness, CLASS_PARTIAL);
+
+    // Mask parity: m0 = 0b0001 (1), m1 = 0b1100 (12), m2 = 0b0010 (2) => PARTIAL (1).
+    assert_eq!(classify_block_mask_base(1u32, 12u32, 2u32), CLASS_PARTIAL);
+
+    // All corners outside all edges => REJECT (0).
+    assert_eq!(
+        classify_block_bools_base(
+            false, false, false,
+            false, false, false,
+            false, false, false,
+            false, false, false,
+        ),
+        CLASS_REJECT,
+    );
+    assert_eq!(classify_block_mask_base(0u32, 0u32, 0u32), CLASS_REJECT);
+
+    // All corners outside edge 1 only => REJECT (0).
+    assert_eq!(classify_block_mask_base(0xFu32, 0u32, 0xFu32), CLASS_REJECT);
+
+    // All corners inside all edges => FULL (2).
+    assert_eq!(
+        classify_block_bools_base(
+            true, true, true,
+            true, true, true,
+            true, true, true,
+            true, true, true,
+        ),
+        CLASS_FULL,
+    );
+    assert_eq!(classify_block_mask_base(0xFu32, 0xFu32, 0xFu32), CLASS_FULL);
+
+    // Upper bits above 0xF are ignored by the mask classifier.
+    assert_eq!(classify_block_mask_base(0xFFFF_FFF0u32, 0xFu32, 0xFu32), CLASS_REJECT);
+    assert_eq!(classify_block_mask_base(0xFFFF_FFFFu32, 0xFFFF_FFFFu32, 0xFFFF_FFFFu32), CLASS_FULL);
+}

@@ -1,0 +1,73 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lemmas.IntSimdLanes use mask_len8, simd_u_eq, u_select_lane
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use u_bin_lane, u_splat_lane
+from Rattle.softwarerenderer_opt.specs use CLASS_FULL, CLASS_PARTIAL, CLASS_REJECT, classify_block_mask_spec
+from Rattle.softwarerenderer_opt.crate.needs use
+    classify_blocks_batch_opt-cls_vec-preserved-goal,
+    classify_blocks_u32x8-returns-clause-lanes-goal
+from native.Bool use eqb
+from native.List use elements, get_or, length, length-set
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, lanes, u_bin_lane, u_splat_lane, simd_u_eq, u_select_lane, elements, length-set)
+
+pub classify_blocks_u32x8-returns-clause-lanes {𝓁} : classify_blocks_u32x8-returns-clause-lanes-goal {𝓁}
+classify_blocks_u32x8-returns-clause-lanes known l hlt =
+    let lm0 = known.ranges.m0-length in
+    let lm1 = known.ranges.m1-length in
+    let lm2 = known.ranges.m2-length in
+    let hf = u_splat_lane 8 15 l known.splat-mask_f.result known.splat-mask_f.ensures.value hlt in
+    let h0 = u_splat_lane 8 0 l known.splat-vzero.result known.splat-vzero.ensures.value hlt in
+    let h1 = u_splat_lane 8 1 l known.splat-vone.result known.splat-vone.ensures.value hlt in
+    let h2 = u_splat_lane 8 2 l known.splat-vtwo.result known.splat-vtwo.ensures.value hlt in
+    let hk0 = u_bin_lane bit_and known.args.m0 known.splat-mask_f.result known.bitand-k0.result l known.bitand-k0.ensures.value (omega lm0) (omega known.splat-mask_f.range-length) in
+    let hk1 = u_bin_lane bit_and known.args.m1 known.splat-mask_f.result known.bitand-k1.result l known.bitand-k1.ensures.value (omega lm1) (omega known.splat-mask_f.range-length) in
+    let hk2 = u_bin_lane bit_and known.args.m2 known.splat-mask_f.result known.bitand-k2.result l known.bitand-k2.ensures.value (omega lm2) (omega known.splat-mask_f.range-length) in
+    let hk01 = u_bin_lane bit_and known.bitand-k0.result known.bitand-k1.result known.bitand.result l known.bitand.ensures.value (omega known.bitand-k0.range-length) (omega known.bitand-k1.range-length) in
+    let hk012 = u_bin_lane bit_and known.bitand.result known.bitand-k2.result known.bitand-2.result l known.bitand-2.ensures.value (omega known.bitand.range-length) (omega known.bitand-k2.range-length) in
+    let mall = simd_u_eq known.bitand-2.result known.splat-mask_f.result known.simd_eq-all_in.result l known.simd_eq-all_in.ensures.value (omega known.bitand-2.range-length) (omega known.splat-mask_f.range-length) in
+    let m2z = simd_u_eq known.bitand-k2.result known.splat-vzero.result known.simd_eq.result l known.simd_eq.ensures.value (omega known.bitand-k2.range-length) (omega known.splat-vzero.range-length) in
+    let m1z = simd_u_eq known.bitand-k1.result known.splat-vzero.result known.simd_eq-2.result l known.simd_eq-2.ensures.value (omega known.bitand-k1.range-length) (omega known.splat-vzero.range-length) in
+    let m0z = simd_u_eq known.bitand-k0.result known.splat-vzero.result known.simd_eq-3.result l known.simd_eq-3.ensures.value (omega known.bitand-k0.range-length) (omega known.splat-vzero.range-length) in
+    let ln_all = mask_len8 eqb known.bitand-2.result known.splat-mask_f.result known.simd_eq-all_in.result l known.simd_eq-all_in.ensures.value known.bitand-2.range-length known.splat-mask_f.range-length hlt in
+    let ln_2 = mask_len8 eqb known.bitand-k2.result known.splat-vzero.result known.simd_eq.result l known.simd_eq.ensures.value known.bitand-k2.range-length known.splat-vzero.range-length hlt in
+    let ln_1 = mask_len8 eqb known.bitand-k1.result known.splat-vzero.result known.simd_eq-2.result l known.simd_eq-2.ensures.value known.bitand-k1.range-length known.splat-vzero.range-length hlt in
+    let ln_0 = mask_len8 eqb known.bitand-k0.result known.splat-vzero.result known.simd_eq-3.result l known.simd_eq-3.ensures.value known.bitand-k0.range-length known.splat-vzero.range-length hlt in
+    let snon = u_select_lane known.simd_eq-all_in.result known.splat-vtwo.result known.splat-vone.result known.select-non_out.result l known.select-non_out.ensures.value ln_all (omega known.splat-vtwo.range-length) (omega known.splat-vone.range-length) in
+    let ss2 = u_select_lane known.simd_eq.result known.splat-vzero.result known.select-non_out.result known.select-s2.result l known.select-s2.ensures.value ln_2 (omega known.splat-vzero.range-length) (omega known.select-non_out.range-length) in
+    let ss1 = u_select_lane known.simd_eq-2.result known.splat-vzero.result known.select-s2.result known.select-s1.result l known.select-s1.ensures.value ln_1 (omega known.splat-vzero.range-length) (omega known.select-s2.range-length) in
+    let ss0 = u_select_lane known.simd_eq-3.result known.splat-vzero.result known.select-s1.result known.select.result l known.select.ensures.value ln_0 (omega known.splat-vzero.range-length) (omega known.select-s1.range-length) in
+    grind only (hf, h0, h1, h2, hk0, hk1, hk2, hk01, hk012, mall, m2z, m1z, m0z, snon, ss2, ss1, ss0)
+
+pub classify_blocks_batch_opt-cls_vec-preserved {𝓁} : classify_blocks_batch_opt-cls_vec-preserved-goal {𝓁}
+classify_blocks_batch_opt-cls_vec-preserved known =
+    let i = known.cls_vec.i in
+    let prev = known.cls_vec.invariant.2 in
+    ( omega
+    , omega (known.store_u32x8.ensures.len)
+    , λ k hlt.
+        let c : (k < i) ⊎ (i ≤ k) = omega in
+        elim c [
+          | inl lt_i ↦
+              let hb = known.store_u32x8.ensures.before k lt_i in
+              grind only (hb, prev k lt_i)
+          | inr ge_i ↦
+              let l = k - i in
+              let hl : l < 8 = omega in
+              let heq : i + l ≡ k = omega in
+              let hi = known.store_u32x8.ensures.inside l hl in
+              let hc = known.classify_blocks_u32x8-res.ensures.lanes l hl in
+              let h0 = known.load_u32x8-v0.ensures.value l hl in
+              let h1 = known.load_u32x8-v1.ensures.value l hl in
+              let h2 = known.load_u32x8-v2.ensures.value l hl in
+              grind only (heq, hi, hc, h0, h1, h2)
+        ]
+    )

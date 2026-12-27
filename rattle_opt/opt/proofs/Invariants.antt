@@ -1,0 +1,33 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌-◌, ◌≤◌
+from Rattle.softwarerenderer_opt.crate.given use classify_blocks_batch_opt-given
+from Rattle.softwarerenderer_opt.specs use classify_block_mask_spec
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub classify_blocks_batch_opt {𝓁} : classify_blocks_batch_opt-given {𝓁, _}
+classify_blocks_batch_opt = record {
+  cls_vec = λ now.
+      (now.i ≤ length now.args.m0.now)
+      × (length now.out.old ≡ length now.args.m0.now)
+      × ((k : ℕ) → k < now.i →
+          get_or now.out.old k 0 ≡
+              classify_block_mask_spec
+                  (get_or now.args.m0.now k 0)
+                  (get_or now.args.m1.now k 0)
+                  (get_or now.args.m2.now k 0));
+  cls_vec-measure = λ now. length now.args.m0 - now.i;
+  cls_tail = λ now.
+      (now.i ≤ length now.args.m0.now)
+      × (length now.out.old ≡ length now.args.m0.now)
+      × ((k : ℕ) → k < now.i →
+          get_or now.out.old k 0 ≡
+              classify_block_mask_spec
+                  (get_or now.args.m0.now k 0)
+                  (get_or now.args.m1.now k 0)
+                  (get_or now.args.m2.now k 0));
+  cls_tail-measure = λ now. length now.args.m0 - now.i;
+}
