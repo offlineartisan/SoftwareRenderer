@@ -51,3 +51,20 @@
   - `PASS: 4096/4096 truth-table parity + all batch sizes exact (0 diff)` (sizes `0,1,7,8,9,15,16,17,1023,4096`, upper bits exercised).
   - `Rattle FFI (65536 blocks, 25 rounds median): base=118.38 us  opt_avx2=31.06 us  speedup=3.81x`.
 - **Cleanroom `dsp_core` proof candidates:** `edge_test_mono_{false,true}`, `mul_term_between_z`, `eval_le_corners`/`corners_le_eval` (exact integer 2D affine half-space corner enclosure over `RattleIntegers.Integer`) — MIT, zero copyleft provenance.
+
+## Step 4 — Native Fix, Verification Matrix & Pinned Benchmarks (`fix/block-rasterizer-edge-tests` @ `cc33ef0`)
+- **Minimal fix (`src/renderer/Rasterizer.h:281-298`):** Replace `int result` + chained equality `eXX_0 == eXX_1 == eXX_2` with `outsideE0/outsideE1/outsideE2` separating-edge reject and `e00_all && e01_all && e10_all && e11_all` full-block fast path.
+- **Note:** Eliminates all 4 GCC `-Wparentheses` warnings on `Rasterizer.h:287-290`.
+- **Regression test (`src/examples/BlockRasterizerTest.cpp`):**
+  - Release (`OMP_NUM_THREADS=1`): `Summary: fullBlocks=969 partialBlocks=11352 cornerRejectedDispatched=0 badFull=0 subBlockFails=0 sweepFails=0` -> `PASS: BlockRasterizerTest`.
+  - ASan+UBSan (`-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra`): `PASS: BlockRasterizerTest` (0 errors).
+- **Native planted-bug checks:**
+  - `drop_outsideE0`: exit 1 (`FAIL [full_sweep]: rejectedDispatched=9`).
+  - `drop_outsideE1`: exit 1 (`FAIL [large_triangle]: rejectedDispatched=12`).
+  - `drop_outsideE2`: exit 1 (`FAIL [large_triangle]: rejectedDispatched=12`).
+  - `corrupt_full`: exit 1 (`FAIL [large_triangle]: diff=992 badFull=28`).
+- **Pinned CPU-0 `RasterMode::Block` benchmark (AMD Ryzen 9 7900X3D, GCC 16.2.1 `-O3 -fopenmp`, `OMP_NUM_THREADS=1`, 10,000 random 640x480 front-facing triangles, 25 rounds median):**
+  - Before (`552e9f5`): `median_ms=1281.941`, `full=3095246`, `partial=8906020`, `pixels=233389338`
+  - After (`cc33ef0`): `median_ms=1038.755` (**1.23x faster**), `full=3095246`, `partial=1173098` (**86.8% fewer partial `drawBlock<true>` calls**), `pixels=233389337`
+- **Floating-point edge note (honest compatibility audit):** Out of 10,000 random triangles (`233,389,338` pixels), triangle `#5550` (`(140.5995,120.4326), (416.7242,5.7716), (498.9988,219.9248)`) differs by 1 pixel (`old=34285, new=34284, exact_eval=34285`) due to IEEE-754 float rounding difference between `e00.stepX(eqn, 7.0f)` and 7 repeated `stepX(eqn)` calls on a grazing corner.
+- **Stack usage (`-O3 -fstack-usage`):** `drawTriangleBlockTemplate` 656 bytes static; OMP helper 144 bytes static.
