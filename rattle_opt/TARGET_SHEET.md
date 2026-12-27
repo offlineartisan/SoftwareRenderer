@@ -2,7 +2,7 @@
 
 ## 1. Integration & Policy Rules
 - **Upstream repository:** `https://github.com/trenki2/SoftwareRenderer`
-- **Checkout directory:** `/home/offlineartisan/code/rattle-scratchpad/SoftwareRenderer`
+- **Checkout directory:** `<repo>`
 - **Base commit (`upstream/master`):** `552e9f5` ("Add SDL_Delay to main loop and remove debug output from Texture class")
 - **Default / PR base branch:** `master`
 - **License (root + target files):** `MIT License` (Copyright 2017-2020 Markus Trenkwalder). Verified in `LICENSE`, `README.md`, and header comments of `src/renderer/Rasterizer.h`, `EdgeEquation.h`, `EdgeData.h`, `TriangleEquations.h`, `PixelShaderBase.h`, `IRasterizer.h`.
