@@ -268,26 +268,27 @@ private:
 			float xf = x + 0.5f;
 			float yf = y + 0.5f;
 
-			// Test if block is inside or outside triangle or touches it.
-			EdgeData e00; e00.init(eqn, xf, yf);
-			EdgeData e01 = e00; e01.stepY(eqn, s);
-			EdgeData e10 = e00; e10.stepX(eqn, s);
-			EdgeData e11 = e01; e11.stepX(eqn, s);
+			// For each edge only the minimum and maximum corners matter.
+			// Keep the original Y then X step order for rounding at ties.
+			bool full = true;
+			auto outside = [&](const EdgeEquation &edge) {
+				float top = edge.evaluate(xf, yf);
+				float bottom = edge.stepY(top, s);
+				float lo = edge.b < 0 ? bottom : top;
+				float hi = edge.b < 0 ? top : bottom;
+				if (edge.a < 0)
+					lo = edge.stepX(lo, s);
+				else
+					hi = edge.stepX(hi, s);
 
-			bool e00_0 = eqn.e0.test(e00.ev0), e00_1 = eqn.e1.test(e00.ev1), e00_2 = eqn.e2.test(e00.ev2), e00_all = e00_0 && e00_1 && e00_2;
-			bool e01_0 = eqn.e0.test(e01.ev0), e01_1 = eqn.e1.test(e01.ev1), e01_2 = eqn.e2.test(e01.ev2), e01_all = e01_0 && e01_1 && e01_2;
-			bool e10_0 = eqn.e0.test(e10.ev0), e10_1 = eqn.e1.test(e10.ev1), e10_2 = eqn.e2.test(e10.ev2), e10_all = e10_0 && e10_1 && e10_2;
-			bool e11_0 = eqn.e0.test(e11.ev0), e11_1 = eqn.e1.test(e11.ev1), e11_2 = eqn.e2.test(e11.ev2), e11_all = e11_0 && e11_1 && e11_2;
+				full = full && edge.test(lo);
+				return !edge.test(hi);
+			};
 
-			// Reject blocks where all four corners are outside at least one edge.
-			bool outsideE0 = !e00_0 && !e01_0 && !e10_0 && !e11_0;
-			bool outsideE1 = !e00_1 && !e01_1 && !e10_1 && !e11_1;
-			bool outsideE2 = !e00_2 && !e01_2 && !e10_2 && !e11_2;
-
-			if (outsideE0 || outsideE1 || outsideE2)
+			if (outside(eqn.e0) || outside(eqn.e1) || outside(eqn.e2))
 				continue;
 
-			if (e00_all && e01_all && e10_all && e11_all)
+			if (full)
 			{
 				// Fully Covered.
 				PixelShader::template drawBlock<false>(eqn, x, y);

@@ -215,6 +215,16 @@ int main()
 		ok = false;
 	}
 
+	// The top and left edges include their ties. Moving the opposite
+	// edge onto the last pixel center makes the first block partial.
+	int inside = 0, touching = 0;
+	ok &= checkCase("inclusive_corner", makeVertex(0.5f, 0.5f), makeVertex(15.5f, 0.5f), makeVertex(0.5f, 15.5f), &inside);
+	ok &= checkCase("exclusive_corner", makeVertex(0.5f, 0.5f), makeVertex(14.5f, 0.5f), makeVertex(0.5f, 14.5f), &touching);
+	if (inside != 1 || touching != 0) {
+		std::printf("FAIL [corner_ties]: expected 1 and 0 full blocks, got %d and %d\n", inside, touching);
+		ok = false;
+	}
+
 	// Regression 3: Deterministic sweep of sub-block triangles inside [1, 6]^2.
 	uint32_t state = 42u;
 	auto nextFloat = [&](float lo, float hi) {
